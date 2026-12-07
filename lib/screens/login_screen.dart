@@ -66,38 +66,6 @@ class _LoginScreenState extends State<LoginScreen> {
         Navigator.pop(context, true);
       }
     } catch (e) {
-      final errStr = e.toString();
-      // Nếu gặp lỗi API key không hợp lệ từ Firebase, kiểm tra tài khoản cục bộ
-      if (errStr.contains('API key') || errStr.contains('internal error') || errStr.contains('API_KEY')) {
-        final email = _emailController.text.trim();
-        final name = email.split('@').first;
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              backgroundColor: AppColors.cardElevated,
-              behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: const BorderSide(color: AppColors.secondary, width: 1),
-              ),
-              content: Row(
-                children: [
-                  const Icon(Icons.account_circle_rounded, color: AppColors.secondary, size: 20),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Đăng nhập tài khoản $name (Chế độ Ngoại tuyến bảo mật)',
-                      style: const TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-          Navigator.pop(context, true);
-        }
-        return;
-      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(

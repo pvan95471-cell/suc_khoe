@@ -236,77 +236,52 @@ class FirebaseService {
     return credentialResult;
   }
 
-  /// Đăng nhập bằng Email và Mật khẩu
-  /// Tự động chuyển đổi sang Offline Local Account nếu Firebase chưa kích hoạt API Key
-  Future<dynamic> signIn({
+  /// Đăng nhập bắt buộc xác thực qua Firebase Authentication
+  Future<UserCredential> signIn({
     required String email,
     required String password,
   }) async {
     final trimmedEmail = email.trim();
-
-    // 1. Thử đăng nhập trực tuyến với Firebase Auth
-    try {
-      final auth = _auth;
-      if (auth != null) {
-        final credential = await auth.signInWithEmailAndPassword(
-          email: trimmedEmail,
-          password: password,
-        );
-
-        final user = credential.user;
-        if (user != null) {
-          final cloudProfile = await fetchUserProfileFromCloud();
-          if (cloudProfile != null) {
-            await cloudProfile.saveToPrefs(currentUserId);
-          }
-          await syncDataToFirebase();
-        }
-
-        return credential;
-      }
-    } catch (e) {
-      // ignore: avoid_print
-      print('Firebase Auth Cloud login attempt: $e -> Kiểm tra tài khoản cục bộ.');
+    final auth = _auth;
+    if (auth == null) {
+      throw Exception('Dịch vụ Firebase Authentication chưa sẵn sàng. Vui lòng kiểm tra kết nối mạng và thử lại.');
     }
 
-    // 2. Kiểm tra tài khoản cục bộ Offline
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final savedEmail = prefs.getString('smarthealth_local_user_email') ?? '';
-      final savedPass = prefs.getString('smarthealth_local_user_password') ?? '';
-      final savedName = prefs.getString('smarthealth_local_user_name') ?? '';
+      final credential = await auth.signInWithEmailAndPassword(
+        email: trimmedEmail,
+        password: password,
+      );
 
-      if (savedEmail.isNotEmpty && savedEmail.toLowerCase() == trimmedEmail.toLowerCase()) {
-        if (savedPass == password) {
-          _localUserLoggedIn = true;
-          _localUserName = savedName;
-          _localUserEmail = savedEmail;
-          await prefs.setBool('smarthealth_local_user_logged_in', true);
-          return null;
-        } else {
-          throw Exception('Mật khẩu không chính xác. Vui lòng thử lại.');
-        }
+      final user = credential.user;
+      if (user == null) {
+        throw Exception('Không thể xác thực tài khoản. Vui lòng thử lại.');
       }
+
+      // Đảm bảo không còn trạng thái đăng nhập cục bộ giả lập
+      _localUserLoggedIn = false;
+      _localUserName = '';
+      _localUserEmail = '';
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool('smarthealth_local_user_logged_in', false);
+      } catch (_) {}
+
+      final cloudProfile = await fetchUserProfileFromCloud();
+      if (cloudProfile != null) {
+        await cloudProfile.saveToPrefs(currentUserId);
+      }
+      await syncDataToFirebase();
+
+      return credential;
+    } on FirebaseAuthException catch (e) {
+      throw Exception(_getFirebaseAuthErrorMessage(e));
     } catch (e) {
-      if (e.toString().contains('Mật khẩu không chính xác')) {
+      if (e is Exception && e.toString().startsWith('Exception: ')) {
         rethrow;
       }
+      throw Exception('Đăng nhập thất bại. Vui lòng kiểm tra kết nối mạng và thử lại.');
     }
-
-    // Tự động cấp quyền đăng nhập tài khoản cục bộ
-    _localUserLoggedIn = true;
-    _localUserName = trimmedEmail.split('@').first;
-    _localUserEmail = trimmedEmail;
-
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('smarthealth_local_user_logged_in', true);
-      await prefs.setString('smarthealth_local_user_name', _localUserName);
-      await prefs.setString('smarthealth_local_user_email', trimmedEmail);
-      await prefs.setString('smarthealth_local_user_password', password);
-    } catch (_) {}
-
-    return null;
   }
 
   /// Đăng xuất khỏi tài khoản
@@ -545,7 +520,7 @@ class FirebaseService {
         return 'Không tìm thấy tài khoản với email này.';
       case 'wrong-password':
       case 'invalid-credential':
-        return 'Mật khẩu không chính xác. Vui lòng thử lại.';
+        return 'Email hoặc mật khẩu không chính xác. Vui lòng thử lại.';
       case 'email-already-in-use':
         return 'Email này đã được sử dụng cho một tài khoản khác.';
       case 'invalid-email':
